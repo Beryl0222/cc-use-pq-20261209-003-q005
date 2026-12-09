@@ -4,7 +4,7 @@ import { demand } from "./line.js";
 import { id,integer,language,object } from "./registry.js";
 import type { Track } from "./assets.js";
 
-function readRows(value:unknown,index:number){
+export function readRows(value:unknown,index:number){
   demand(Array.isArray(value)&&value.length>0&&value.length<=12,"rows",index,0,"每条最多可登记十二行字幕");
   let visible=false;
   const result=value.map((text,line)=>{

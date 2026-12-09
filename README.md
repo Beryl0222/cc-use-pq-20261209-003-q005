@@ -33,3 +33,17 @@ npm start -- verify --file /tmp/our-show.vtt --track /tmp/track.json --registry 
 `preview`、`blackout` 和 `density` 用于班前检查；`show-diff` 比较同一影片在两个场地的实际变化，`variants` 对比同一语种的两个独立字幕版本。通过 `evidence --cue` 可核对完整原件和原字节，`locate` 可以根据字节范围找到字幕条。 `library` 扫描同目录素材并给出逐场反馈。 `circuit` 和 `agenda` 分别核对现场岗位排期及复查标记。
 
 `release` 按指定场次列表逐场查资格，支持全部一起交付或独立可交付方式，由 `release-check` 对账。报告和放映包只写新路径。回执摘要用来复算内容一致性，不能用作身份认证。
+
+## 改词复核
+
+放映后只允许替换公开约定批准的单句文字，时间、定位和其余字幕继续有效。改词单是一份 JSON：`track` 必须逐字段匹配原轨身份证明（影片、语种、版本、大小、摘要），`changes` 列出一到六十四条改词，每条只针对一个 `cue`，给出替换 `rows`、文字 `source` 出处和适用的 `shows`（空数组代表所有场次）。
+
+```sh
+npm start -- quality --file /tmp/our-show.vtt --track /tmp/track.json \
+  --registry samples/registry.json --show First --amendments /tmp/amendments.json
+```
+
+`--amendments` 可用于 `quality`、`preview`、`schedule`、`density`、`blackout`、`show-diff`、`deliver`、`verify`、`release` 和 `release-check`。改词在内存里按场次派生出虚拟修订轨，绝不重写原件：原条起止、定位和字节区间保留，因此 `evidence` 仍回查旧字幕表。新行各自登记改词编号与出处，放映包回执的 `chosen[].amendments/sources` 和顶层 `amendments` 记录来源。
+
+同一条字幕在同一场次收到不同替代词时，只挂起该句：质量报告给出 `amendment` 违规（`peers` 为冲突的改词编号），该场不能交付，其余字幕和其他场次照常准备；替代词完全相同则不构成冲突。换词可能改变行数与每秒可读字数，所以修订轨要重新通过场地的行数、宽度、阅读速度、间隔等全部规则，未通过的场次进入复核而不是交付。资格只取决于原轨字节、改词单和登记，与 `--chunk` 读取宽度无关。
+

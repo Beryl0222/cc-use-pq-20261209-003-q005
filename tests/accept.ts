@@ -44,5 +44,31 @@ await temp(async folder=>{
   const denied=spawnSync(process.execPath,[cli,"deliver",...options,...reg,"--show","First"],{encoding:"utf8"});
   assert.equal(denied.status,2);
   assert.equal(JSON.parse(denied.stderr).code,"truncated_cue");
-  console.log("跨块字幕、场次停显、原件回查、正式放映包和坏尾拒绝均通过");
+  const amendments={track:placed.asset,changes:[
+    {id:"word-fix",cue:"Road",shows:["First"],rows:["改走小路"],source:"现场公示 2026-12-09 第 2 条"},
+    {id:"word-fix-alt",cue:"Road",shows:["First"],rows:["请绕小路"],source:"另一份现场记录"},
+  ]};
+  const amendmentPath=await store(folder,"amendments.json",JSON.stringify(amendments));
+  const conflicted=run("quality",...assets,...reg,"--show","First","--amendments",amendmentPath);
+  assert.equal(conflicted.ready,false);
+  assert.deepEqual(conflicted.violations.filter((row:{code:string})=>row.code==="amendment").map((row:{id:string})=>row.id),["Road"]);
+  const blocked=spawnSync(process.execPath,[cli,"deliver",...assets,...reg,"--show","First","--amendments",amendmentPath],{encoding:"utf8"});
+  assert.equal(blocked.status,2);
+  assert.equal(JSON.parse(blocked.stderr).code,"quality");
+  const cleanAmendments=await store(folder,"clean-amendments.json",JSON.stringify({
+    track:placed.asset,changes:[amendments.changes[0]],
+  }));
+  for(const width of [1,64,8192]){
+    const report=run("quality",...assets,...reg,"--show","First","--amendments",cleanAmendments,"--chunk",String(width));
+    assert.equal(report.ready,true);
+  }
+  const revisedDelivery=join(folder,"revised-delivery.json");
+  const revised=run("deliver",...assets,...reg,"--show","First","--amendments",cleanAmendments,"--output",revisedDelivery);
+  const revisedCue=revised.proof.chosen.find((row:{cue:string})=>row.cue==="Road");
+  assert.equal(revisedCue.amendments[0],"word-fix");
+  assert.equal(revisedCue.sources[0],"现场公示 2026-12-09 第 2 条");
+  assert.equal(run("verify",...assets,...reg,"--show","First","--amendments",cleanAmendments,"--delivery",revisedDelivery).verified,true);
+  const recheck=run("evidence",...assets,"--cue","Road");
+  assert.match(recheck.text,/走这条路/);
+  console.log("跨块字幕、场次停显、原件回查、正式放映包、坏尾拒绝与改词复核均通过");
 });

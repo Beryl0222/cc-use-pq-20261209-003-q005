@@ -6,6 +6,7 @@ import { quality } from "./quality.js";
 import { type Schedule } from "./schedule.js";
 import type { Registry } from "./registry.js";
 import type { Track } from "./assets.js";
+import type { AmendmentState } from "./amend.js";
 import { clock } from "./vtt.js";
 
 function sha(value:Uint8Array|string) {
@@ -29,11 +30,16 @@ export function delivery(registry:Registry,track:Track,plan:Schedule) {
     const localEnd=row.end-plan.show.start;
     const settings=" align:"+row.cue.align+(row.cue.line!==null?" line:"+row.cue.line:"");
     blocks.push(identity,clock(localStart)+" --> "+clock(localEnd)+settings,...row.cue.rows.map(r=>text(r.text)),"");
-    chosen.push({id:identity,from:localStart,to:localEnd,cue:row.id,source:row.cue.original,status:row.status});
+    const amendments=[...new Set(row.cue.rows.map(r=>r.amendment).filter((x):x is string=>x!==undefined))];
+    const sources=[...new Set(row.cue.rows.map(r=>r.source).filter((x):x is string=>x!==undefined))];
+    chosen.push({id:identity,from:localStart,to:localEnd,cue:row.id,source:row.cue.original,status:row.status,
+      ...(amendments.length?{amendments,sources}:{})});
   }
   const output=blocks.join("\n")+"\n";
+  const amendments=(track as {amendments?:AmendmentState}).amendments;
   const proof={schema:1,show:plan.show.id,film:track.film,language:track.language,version:track.version,
-    assets:track.digest,registry:registry.digest,content:sha(output),count:chosen.length,chosen};
+    assets:track.digest,registry:registry.digest,content:sha(output),count:chosen.length,chosen,
+    ...(amendments?{amendments}:{})};
   return {output,proof:{...proof,seal:sha(JSON.stringify(proof))}};
 }
 

@@ -1,7 +1,7 @@
 import type { Schedule, ScreenCue } from "./schedule.js";
 import type { Venue } from "./registry.js";
 
-type Reason="outside"|"lines"|"width"|"rate"|"line_number"|"overlap"|"gap"|"empty";
+type Reason="outside"|"lines"|"width"|"rate"|"line_number"|"overlap"|"gap"|"empty"|"amendment";
 export interface Finding {
   id:string;
   code:Reason;
@@ -59,6 +59,13 @@ export function quality(plan:Schedule) {
   const violations=plan.active.flatMap(row=>lineFindings(row,plan.venue));
   for(const row of plan.inactive){
     if(row.status==="outside") violations.push(finding(row,"outside",row.filmEnd,plan.film.duration));
+  }
+  const disputed=new Set<string>();
+  for(const row of [...plan.active,...plan.inactive]){
+    if(row.cue.dispute&&!disputed.has(row.id)){
+      disputed.add(row.id);
+      violations.push(finding(row,"amendment",0,0,row.cue.dispute.amendments));
+    }
   }
   violations.push(...consecutive(plan.active,plan.venue));
   if(plan.active.length===0) violations.push({

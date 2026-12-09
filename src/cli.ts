@@ -1,4 +1,6 @@
 import { manufacture,scriptFrom } from "./author.js";
+import { amendedTrack,readAmendmentBundle } from "./amend.js";
+import type { Track } from "./assets.js";
 import { circuit,circuitTeam } from "./circuit.js";
 import { blackoutAudit,density } from "./diagnostics.js";
 import { assertRelease,release,releaseRequest } from "./release.js";
@@ -117,6 +119,9 @@ async function run(command:Command,options:Options){
   }
   const chunk=options.number("chunk",1024*1024,8192);
   const parsed=await loadTrack(path,trackId,chunk,command==="inspect"&&options.yes("partial"));
+  const bundlePath=options.optional("amendments");
+  const bundle=bundlePath?readAmendmentBundle(await readConfig(bundlePath)):undefined;
+  const forShow=(showId:string):Track=>bundle?amendedTrack(parsed,bundle,showId):parsed;
   const bound=2*24*3_600_000;
   if(command==="inspect"){
     const from=options.optional("from")!==undefined?options.number("from",bound):undefined;
@@ -138,21 +143,24 @@ async function run(command:Command,options:Options){
   if(command==="dashboard") return dashboard(registry,parsed);
   if(command==="release"||command==="release-check"){
     const request=releaseRequest(await readConfig(options.value("request")));
-    if(command==="release-check") return assertRelease(registry,parsed,request,await readConfig(options.value("receipt")));
-    const result=release(registry,parsed,request);
+    if(command==="release-check") return assertRelease(registry,parsed,request,await readConfig(options.value("receipt")),bundle);
+    const result=release(registry,parsed,request,bundle);
     if(options.optional("output")) await writeResult(options.value("output"),JSON.stringify(result,null,2)+"\n");
     return result;
   }
-  const plan=schedule(registry,options.value("show"),parsed);
+  const plan=schedule(registry,options.value("show"),forShow(options.value("show")));
   switch(command){
-    case "show-diff": return compareShows(plan,schedule(registry,options.value("other-show"),parsed));
+    case "show-diff": {
+      const otherShow=options.value("other-show");
+      return compareShows(plan,schedule(registry,otherShow,forShow(otherShow)));
+    }
     case "density": return density(plan,{start:options.number("from",bound),end:options.number("to",bound)},options.number("width",bound));
     case "blackout": return blackoutAudit(plan);
     case "schedule": return plan;
     case "preview": return preview(plan,{start:options.number("from",bound),end:options.number("to",bound)});
     case "quality": return quality(plan);
     case "deliver": {
-      const draft=delivery(registry,parsed,plan);
+      const draft=delivery(registry,forShow(plan.show.id),plan);
       if(options.optional("output")) await writeResult(options.value("output"),JSON.stringify(draft,null,2)+"\n");
       return draft;
     }
@@ -160,7 +168,7 @@ async function run(command:Command,options:Options){
       const saved=await readConfig(options.value("delivery"),64*1024*1024);
       demand(saved&&typeof saved==="object"&&"output" in saved&&typeof saved.output==="string"&&"proof" in saved,
         "delivery",0,0,"需要由接收工具保存的放映包");
-      return verifyDeliverable(delivery(registry,parsed,plan),saved.output,saved.proof);
+      return verifyDeliverable(delivery(registry,forShow(plan.show.id),plan),saved.output,saved.proof);
     }
   }
 }
@@ -172,7 +180,7 @@ try{
   }else{
     demand(Object.hasOwn(commands,first),"command",0,0,"未知操作");
     const command=first as Command;
-    const value=await run(command,new Options(args,["file","track","registry","chunk",...commands[command]]));
+    const value=await run(command,new Options(args,["file","track","registry","chunk","amendments",...commands[command]]));
     process.stdout.write(JSON.stringify(value,null,2)+"\n");
   }
 }catch(error){

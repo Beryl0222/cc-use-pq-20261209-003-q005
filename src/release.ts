@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Track } from "./assets.js";
+import { amendedTrack,type AmendmentBundle } from "./amend.js";
 import { delivery } from "./delivery.js";
 import { demand,MaterialError } from "./line.js";
 import { quality } from "./quality.js";
@@ -30,12 +31,13 @@ type Candidate={
   details:Record<string,number>;
 };
 
-function candidate(registry:Registry,track:Track,show:string):Candidate{
+function candidate(registry:Registry,track:Track,show:string,bundle?:AmendmentBundle):Candidate{
   try{
-    const plan=schedule(registry,show,track);
+    const revised=bundle?amendedTrack(track,bundle,show):track;
+    const plan=schedule(registry,show,revised);
     const status=quality(plan);
-    return {show,ready:track.completed&&status.ready,language:plan.show.language,
-      details:status.codes,reason:!track.completed?"incomplete":status.ready?null:"quality"};
+    return {show,ready:revised.completed&&status.ready,language:plan.show.language,
+      details:status.codes,reason:!revised.completed?"incomplete":status.ready?null:"quality"};
   }catch(error){
     if(!(error instanceof MaterialError)) throw error;
     return {show,ready:false,language:null,reason:error.code,details:{}};
@@ -46,13 +48,14 @@ function canonical(value:unknown){
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-export function release(registry:Registry,track:Track,request:ReleaseRequest){
-  const candidates=request.shows.map(show=>candidate(registry,track,show));
+export function release(registry:Registry,track:Track,request:ReleaseRequest,bundle?:AmendmentBundle){
+  const candidates=request.shows.map(show=>candidate(registry,track,show,bundle));
   const denied=candidates.filter(row=>!row.ready);
   const eligible=request.policy==="all"&&denied.length?[]:candidates.filter(row=>row.ready);
   const items=eligible.map(row=>{
-    const plan=schedule(registry,row.show,track);
-    const record=delivery(registry,track,plan);
+    const revised=bundle?amendedTrack(track,bundle,row.show):track;
+    const plan=schedule(registry,row.show,revised);
+    const record=delivery(registry,revised,plan);
     return {show:row.show,registry:registry.digest,track:track.digest,seal:record.proof.seal,
       cues:record.proof.count,bytes:Buffer.byteLength(record.output)};
   });
@@ -61,8 +64,8 @@ export function release(registry:Registry,track:Track,request:ReleaseRequest){
   return {...details,seal:canonical(details)};
 }
 
-export function assertRelease(registry:Registry,track:Track,request:ReleaseRequest,value:unknown){
-  const rebuilt=release(registry,track,request);
+export function assertRelease(registry:Registry,track:Track,request:ReleaseRequest,value:unknown,bundle?:AmendmentBundle){
+  const rebuilt=release(registry,track,request,bundle);
   demand(JSON.stringify(rebuilt)===JSON.stringify(value),"release_proof",0,0,"发放台账与登记或选择范围不一致");
   return {verified:true,label:rebuilt.label,shows:rebuilt.published.length,review:rebuilt.review.length,seal:rebuilt.seal};
 }

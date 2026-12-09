@@ -6,10 +6,12 @@ export interface Cue {
   end: number;
   align: "start" | "center" | "end";
   line: number | null;
-  rows: {text:string; bytes:Span}[];
+  rows: {text:string; bytes:Span; amendment?:string; source?:string}[];
   original: Span;
   timing: Span;
   lineNumber:number;
+  revision?: {amendment:string; source:string};
+  dispute?: {amendments:string[]};
 }
 
 export interface Captions {
